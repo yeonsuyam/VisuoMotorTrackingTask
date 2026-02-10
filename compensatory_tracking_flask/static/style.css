@@ -52,3 +52,22 @@ kbd {
   font-size: 12px;
 }
 pre { margin: 0; white-space: pre-wrap; }
+
+
+.hint { opacity: 0.9; font-size: 13px; line-height: 1.35; margin-top: 8px; }
+.small { font-size: 12px; opacity: 0.9; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.card {
+  background: #0f1620;
+  border: 1px solid #223044;
+  border-radius: 10px;
+  padding: 10px;
+}
+.badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid #223044;
+  background: rgba(15,22,32,0.8);
+  font-size: 12px;
+}

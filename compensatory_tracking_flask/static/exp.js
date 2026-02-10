@@ -25,6 +25,118 @@ async function postJSON(url, obj) {
   return await r.json();
 }
 
+
+// --------------------
+// Gamepad helpers
+// --------------------
+function applyDeadzone(v, dz = 0.08) {
+  return (Math.abs(v) < dz) ? 0 : v;
+}
+
+function listGamepads() {
+  const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+  return Array.from(pads || []).filter(Boolean);
+}
+
+function getGamepadByIndex(idx) {
+  const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+  if (!pads) return null;
+  return pads[idx] || null;
+}
+
+function readAxes(gp) {
+  if (!gp) return [];
+  return (gp.axes || []).map(v => (typeof v === "number" ? v : 0));
+}
+
+function readStick(gp, axX, axY, invX, invY, deadzone) {
+  if (!gp) return { ok: false, x: 0, y: 0, axes: [] };
+  const axes = readAxes(gp);
+  let x = axes[axX] ?? 0;
+  let y = axes[axY] ?? 0;
+  if (invX) x = -x;
+  if (invY) y = -y;
+  x = applyDeadzone(x, deadzone);
+  y = applyDeadzone(y, deadzone);
+  return { ok: true, x, y, axes, id: gp.id };
+}
+
+function fmtAxes(axes) {
+  return axes.map(v => (v ?? 0).toFixed(2)).join(", ");
+}
+
+// Simple calibration: user moves one axis strongly for ~2s; choose axis with max peak/variance.
+async function calibrateAxis({ gpIndex, seconds = 2.0 }) {
+  const start = performance.now();
+  let peaks = [];
+  let sums = [];
+  let sums2 = [];
+  let n = 0;
+
+  while ((performance.now() - start) < seconds * 1000) {
+    const gp = getGamepadByIndex(gpIndex);
+    const axes = readAxes(gp);
+    if (axes.length) {
+      if (peaks.length != axes.length) {
+        peaks = new Array(axes.length).fill(0);
+        sums  = new Array(axes.length).fill(0);
+        sums2 = new Array(axes.length).fill(0);
+      }
+      for (let i = 0; i < axes.length; i++) {
+        const v = axes[i] ?? 0;
+        peaks[i] = Math.max(peaks[i], Math.abs(v));
+        sums[i] += v;
+        sums2[i] += v * v;
+      }
+      n += 1;
+    }
+    await new Promise(r => setTimeout(r, 16));
+  }
+
+  if (!n || !peaks.length) return { ok: false, axis: 0, peak: 0 };
+
+  let best = 0, bestScore = -1;
+  for (let i = 0; i < peaks.length; i++) {
+    const mean = sums[i] / n;
+    const varr = Math.max(0, (sums2[i] / n) - mean * mean);
+    const score = peaks[i] * 0.7 + Math.sqrt(varr) * 0.3;
+    if (score > bestScore) { bestScore = score; best = i; }
+  }
+  return { ok: true, axis: best, peak: peaks[best], score: bestScore };
+}
+
+function updateGamepadSelect(selectEl) {
+  const pads = listGamepads();
+  const prev = selectEl.value;
+  selectEl.innerHTML = "";
+  if (!pads.length) {
+    const opt = document.createElement("option");
+    opt.value = "0";
+    opt.textContent = "No gamepad detected (press any button)";
+    selectEl.appendChild(opt);
+    selectEl.value = "0";
+    return;
+  }
+  pads.forEach((gp, i) => {
+    const opt = document.createElement("option");
+    opt.value = String(i);
+    opt.textContent = `${i}: ${gp.id}`;
+    selectEl.appendChild(opt);
+  });
+  if (pads.length && prev && [...selectEl.options].some(o => o.value === prev)) selectEl.value = prev;
+  else selectEl.value = "0";
+}
+
+window.addEventListener("gamepadconnected", () => {
+  const sel = document.getElementById("gpIndex");
+  if (sel) updateGamepadSelect(sel);
+});
+window.addEventListener("gamepaddisconnected", () => {
+  const sel = document.getElementById("gpIndex");
+  if (sel) updateGamepadSelect(sel);
+});
+
+
 let sessionId = null;
 let running = false;
 let rafId = null;
@@ -49,6 +161,17 @@ let cfg = {
   disturbTau: 0.6,
   boundsPad: 40,
   errThreshold: 60,
+
+  // Input
+  inputMode: "gamepad", // "gamepad" | "mouse"
+  gpIndex: 0,
+  axX: 0,
+  axY: 1,
+  invX: false,
+  invY: true,
+  deadzone: 0.08,
+  joyAccel: 900,   // px/s^2
+  joyMaxVel: 900,  // px/s
 };
 
 function applyDifficulty(level) {
@@ -81,6 +204,7 @@ function resetState() {
 
 function onMouseMove(e) {
   if (!running) return;
+  if (cfg.inputMode !== "mouse") return;
   if (document.pointerLockElement !== canvas) return;
 
   // Mouse deltas act like a corrective control signal on velocity.
@@ -94,6 +218,18 @@ function step(tNowMs) {
   const w = canvas.width, h = canvas.height;
   const dtSec = Math.min(0.033, (tNowMs - lastT) / 1000);
   lastT = tNowMs;
+
+  // Joystick input (recommended)
+  if (cfg.inputMode === "gamepad") {
+    const gp = getGamepadByIndex(cfg.gpIndex);
+    const s = readStick(gp, cfg.axX, cfg.axY, cfg.invX, cfg.invY, cfg.deadzone);
+    if (s.ok) {
+      vel.x += s.x * cfg.joyAccel * dtSec;
+      vel.y += s.y * cfg.joyAccel * dtSec;
+      vel.x = clamp(vel.x, -cfg.joyMaxVel, cfg.joyMaxVel);
+      vel.y = clamp(vel.y, -cfg.joyMaxVel, cfg.joyMaxVel);
+    }
+  }
 
   // OU disturbance on velocity: dVel += (-dVel/tau)*dt + sigma*sqrt(dt)*N(0,1)
   const tau = cfg.disturbTau;
@@ -207,6 +343,15 @@ async function startBlock() {
   const difficulty = document.getElementById("difficulty").value;
   const thrPx = parseFloat(document.getElementById("thrPx").value);
 
+  // Input settings
+  cfg.inputMode = document.getElementById("inputMode")?.value || "gamepad";
+  cfg.gpIndex = parseInt(document.getElementById("gpIndex")?.value || "0", 10);
+  cfg.deadzone = parseFloat(document.getElementById("deadzone")?.value || "0.08");
+  cfg.axX = parseInt(document.getElementById("axX")?.value || "0", 10);
+  cfg.axY = parseInt(document.getElementById("axY")?.value || "1", 10);
+  cfg.invX = !!document.getElementById("invX")?.checked;
+  cfg.invY = !!document.getElementById("invY")?.checked;
+
   if (!sessionId) {
     const r = await postJSON("/api/new_session", {});
     sessionId = r.session_id;
@@ -275,9 +420,44 @@ async function stopBlock() {
 
 canvas.addEventListener("click", () => {
   if (!running) return;
-  canvas.requestPointerLock();
+  if (cfg.inputMode === "mouse") canvas.requestPointerLock();
 });
 
 document.addEventListener("mousemove", onMouseMove);
 startBtn.addEventListener("click", () => startBlock());
 stopBtn.addEventListener("click", () => stopBlock());
+
+
+// --------------------
+// UI init for gamepad panel
+// --------------------
+function initGamepadUI() {
+  const gpSel = document.getElementById("gpIndex");
+  const refreshBtn = document.getElementById("refreshGpBtn");
+  if (gpSel) updateGamepadSelect(gpSel);
+  if (refreshBtn && gpSel) refreshBtn.addEventListener("click", () => updateGamepadSelect(gpSel));
+
+  const calXBtn = document.getElementById("calXBtn");
+  const calYBtn = document.getElementById("calYBtn");
+
+  async function doCal(which) {
+    const gpIndex = parseInt(document.getElementById("gpIndex")?.value || "0", 10);
+    const status = document.getElementById("gpStatus");
+    if (status) status.textContent = `gamepad: CALIBRATING ${which} (move stick only in ${which} direction)`;
+    const res = await calibrateAxis({ gpIndex, seconds: 2.0 });
+    if (res.ok) {
+      if (which === "X") document.getElementById("axX").value = String(res.axis);
+      if (which === "Y") document.getElementById("axY").value = String(res.axis);
+      if (status) status.textContent = `gamepad: ON (calibrated ${which} axis=${res.axis})`;
+    } else {
+      if (status) status.textContent = `gamepad: OFF (press any button)`;
+    }
+  }
+
+  if (calXBtn) calXBtn.addEventListener("click", () => doCal("X"));
+  if (calYBtn) calYBtn.addEventListener("click", () => doCal("Y"));
+
+  setInterval(() => { if (gpSel) updateGamepadSelect(gpSel); }, 1500);
+}
+
+initGamepadUI();
