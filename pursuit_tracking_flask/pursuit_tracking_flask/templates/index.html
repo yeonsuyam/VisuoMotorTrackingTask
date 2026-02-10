@@ -1,0 +1,121 @@
+
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>Pursuit Visuomotor Tracking (Primary Only)</title>
+  <link rel="stylesheet" href="/static/style.css"/>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Pursuit Visuomotor Tracking (Primary Task Only)</h1>
+
+    <div class="panel">
+      <div class="row">
+        <label>Participant ID</label>
+        <input id="pid" value="P01"/>
+      </div>
+
+      <div class="row">
+        <label>Block duration (sec)</label>
+        <input id="blockSec" type="number" min="30" value="180"/>
+      </div>
+
+      <div class="row">
+        <label>Difficulty</label>
+        <select id="difficulty">
+          <option value="easy">Easy</option>
+          <option value="med" selected>Medium</option>
+          <option value="hard">Hard</option>
+        </select>
+      </div>
+
+      <div class="row">
+        <label>Target radius (px)</label>
+        <input id="targetR" type="number" min="4" value="10"/>
+      </div>
+
+      <div class="row">
+        <button id="startBtn">Start Block (click canvas to lock pointer)</button>
+        <button id="stopBtn" disabled>Stop</button>
+      </div>
+
+      <div class="hint">
+        <p><b>Goal:</b> follow the moving blue target dot as closely as possible.</p>
+        <p><b>Controls:</b> joystick (recommended) or mouse (pointer lock). Use the Input Device panel to configure axes.</p>
+      </div>
+    </div>
+
+    
+<div class="panel">
+  <h2>Input Device</h2>
+  <div class="grid2">
+    <div class="card">
+      <div class="row">
+        <label>Control device</label>
+        <select id="inputMode">
+          <option value="gamepad" selected>Joystick (Gamepad API)</option>
+          <option value="mouse">Mouse (pointer lock)</option>
+        </select>
+      </div>
+
+      <div class="row">
+        <label>Gamepad</label>
+        <select id="gpIndex"></select>
+        <button id="refreshGpBtn" type="button">Refresh</button>
+      </div>
+
+      <div class="row">
+        <label>Deadzone</label>
+        <input id="deadzone" type="number" min="0" max="0.5" step="0.01" value="0.08"/>
+      </div>
+
+      <div class="row">
+        <label>X axis index</label>
+        <input id="axX" type="number" min="0" value="0"/>
+        <label class="chk"><input id="invX" type="checkbox"/> invert</label>
+      </div>
+
+      <div class="row">
+        <label>Y axis index</label>
+        <input id="axY" type="number" min="0" value="1"/>
+        <label class="chk"><input id="invY" type="checkbox" checked/> invert</label>
+      </div>
+
+      <div class="row">
+        <label>Axis calibration</label>
+        <button id="calXBtn" type="button">Calibrate X</button>
+        <button id="calYBtn" type="button">Calibrate Y</button>
+      </div>
+
+      <div class="small">Tip: if no gamepad is detected, click the page and press any joystick button once.</div>
+    </div>
+
+    <div class="card">
+      <div class="row">
+        <label>Status</label>
+        <span id="gpStatus" class="badge">gamepad: unknown</span>
+      </div>
+      <div class="small">Live axes:</div>
+      <pre id="axesLive">(waiting)</pre>
+      <div class="small">Use the live axes readout to verify which indices correspond to the stick you want.</div>
+    </div>
+  </div>
+</div>
+
+
+<div class="canvasWrap">
+      <canvas id="c" width="900" height="600"></canvas>
+      <div id="hud"></div>
+    </div>
+
+    <div class="panel">
+      <h2>Block Summary</h2>
+      <pre id="summary">(not started)</pre>
+    </div>
+  </div>
+
+  <script src="/static/exp.js"></script>
+</body>
+</html>
