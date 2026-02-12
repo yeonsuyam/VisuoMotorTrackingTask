@@ -44,5 +44,29 @@ def save_block():
     return jsonify({"ok": True, "saved_as": fname})
 
 
+
+MSG_PATH = DATA_DIR / "current_message.json"
+
+def _read_msg():
+    if MSG_PATH.exists():
+        return json.loads(MSG_PATH.read_text(encoding="utf-8"))
+    return {"text": "", "updated_ms": 0}
+
+def _write_msg(text: str):
+    payload = {"text": text, "updated_ms": int(time.time() * 1000)}
+    MSG_PATH.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    return payload
+
+@app.get("/api/message")
+def get_message():
+    return jsonify(_read_msg())
+
+@app.post("/api/message")
+def set_message():
+    data = request.get_json(force=True) or {}
+    text = str(data.get("text", ""))
+    return jsonify(_write_msg(text))
+
+
 if __name__ == "__main__":
     app.run(host="127.0.0.1", port=5002, debug=True)
